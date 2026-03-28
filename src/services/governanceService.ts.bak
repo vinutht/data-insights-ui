@@ -1,0 +1,406 @@
+import axios from 'axios';
+
+// Get the base URL from environment variables
+const getBaseUrl = () => {
+  const apiUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL;
+  if (apiUrl) {
+    return apiUrl.endsWith('/') ? apiUrl.slice(0, -1) : apiUrl;
+  }
+  return 'http://localhost:5000';
+};
+
+const BASE_URL = getBaseUrl();
+const GOVERNANCE_BASE = `${BASE_URL}/api/v1/governance`;
+
+// Create axios instance with default configuration
+const governanceClient = axios.create({
+  baseURL: GOVERNANCE_BASE,
+  timeout: 30000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+// Add request/response interceptors for logging
+governanceClient.interceptors.request.use(
+  (config) => {
+    console.log(`[Governance] ${config.method?.toUpperCase()} ${config.url}`);
+    return config;
+  },
+  (error) => {
+    console.error('[Governance] Request error:', error);
+    return Promise.reject(error);
+  }
+);
+
+governanceClient.interceptors.response.use(
+  (response) => {
+    console.log(`[Governance] Response ${response.status} from ${response.config.url}`);
+    return response;
+  },
+  (error) => {
+    console.error('[Governance] Response error:', error.response?.data || error.message);
+    return Promise.reject(error);
+  }
+);
+
+// Type Definitions
+export interface GovernedEndpoint {
+  endpoint_id: string;
+  endpoint_key: string;
+  api_endpoint_id: string;
+  api_id: string;
+  http_method: string;
+  url_path: string;
+  summary?: string;
+  description?: string;
+  protocol?: string;
+  host_name?: string;
+  port?: string;
+  base_url?: string;
+  endpoint_status?: string;
+  visibility?: string;
+  pagination_style?: string;
+  business_tables_count?: number;
+}
+
+export interface GovernedTableSummary {
+  table_id: string;
+  business_name: string;
+  friendly_name?: string;
+  description?: string;
+  endpoint_id?: string;
+  category?: string;
+  domain?: string;
+  sensitivity?: string;
+  lifecycle_status?: string;
+  columns_count?: number;
+}
+
+export interface GovernedTableDetails extends GovernedTableSummary {
+  columns?: GovernedColumn[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface GovernedColumn {
+  column_id: string;
+  business_name: string;
+  friendly_name?: string;
+  description?: string;
+  column_category?: string;
+  column_type?: string;
+  data_type?: string;
+  sensitivity?: string;
+  required?: boolean;
+  deprecated?: boolean;
+  visible?: boolean;
+  filterable?: boolean;
+  sortable?: boolean;
+  masking_strategy?: string;
+  source?: any;
+}
+
+export interface GovernanceStatistics {
+  total_endpoints: number;
+  total_tables: number;
+  total_columns: number;
+  endpoints_by_method?: Record<string, number>;
+  tables_by_sensitivity?: Record<string, number>;
+  columns_by_category?: Record<string, number>;
+}
+
+// Update request types
+export interface UpdateTableRequest {
+  business_name?: string;
+  friendly_name?: string;
+  description?: string;
+  category?: string;
+  domain?: string;
+  sensitivity?: 'standard' | 'confidential' | 'pii' | 'restricted';
+  lifecycle_status?: 'active' | 'deprecated' | 'archived';
+}
+
+export interface UpdateColumnRequest {
+  friendly_name?: string;
+  description?: string;
+  column_category?: string;
+  sensitivity?: 'standard' | 'pii' | 'confidential';
+  visible?: boolean;
+  masking_strategy?: 'none' | 'redact' | 'hash' | 'partial';
+  filterable?: boolean;
+  sortable?: boolean;
+  deprecated?: boolean;
+}
+
+export interface GovernEndpointRequest {
+  endpoint_data?: Record<string, any>;
+  table_data?: Record<string, any>;
+  columns_data?: Array<Record<string, any>>;
+}
+
+// Response types
+export interface ListEndpointsResponse {
+  message: string;
+  data: {
+    success: boolean;
+    endpoints: GovernedEndpoint[];
+    offset: number;
+    limit: number;
+  };
+}
+
+export interface ListTablesResponse {
+  message: string;
+  data: {
+    success: boolean;
+    tables: GovernedTableSummary[];
+    offset: number;
+    limit: number;
+  };
+}
+
+export interface ListColumnsResponse {
+  message: string;
+  data: {
+    success: boolean;
+    columns: GovernedColumn[];
+    offset: number;
+    limit: number;
+  };
+}
+
+export interface EndpointDetailsResponse {
+  message: string;
+  data: {
+    success: boolean;
+    endpoint: GovernedEndpoint;
+    tables?: GovernedTableSummary[];
+  };
+}
+
+export interface TableDetailsResponse {
+  message: string;
+  data: {
+    success: boolean;
+    table: GovernedTableDetails;
+  };
+}
+
+export interface ColumnDetailsResponse {
+  message: string;
+  data: {
+    success: boolean;
+    column: GovernedColumn;
+  };
+}
+
+export interface StatisticsResponse {
+  message: string;
+  data: {
+    success: boolean;
+    statistics: GovernanceStatistics;
+  };
+}
+
+export interface HealthCheckResponse {
+  status: 'healthy' | 'unhealthy';
+  message: string;
+  data?: {
+    success: boolean;
+    storage_status?: string;
+  };
+}
+
+/**
+ * Governance Service - Complete API for governance layer operations
+ */
+export class GovernanceService {
+  // ============================================
+  // LIST OPERATIONS
+  // ============================================
+
+  /**
+   * List all governed endpoints with pagination
+   */
+  static async listEndpoints(
+    offset: number = 0,
+    limit: number = 100
+  ): Promise<ListEndpointsResponse> {
+    const response = await governanceClient.get<ListEndpointsResponse>('/endpoints', {
+      params: { offset, limit },
+    });
+    return response.data;
+  }
+
+  /**
+   * List all governed tables with pagination
+   */
+  static async listTables(
+    offset: number = 0,
+    limit: number = 100
+  ): Promise<ListTablesResponse> {
+    const response = await governanceClient.get<ListTablesResponse>('/tables', {
+      params: { offset, limit },
+    });
+    return response.data;
+  }
+
+  /**
+   * List all columns for a specific table with pagination
+   */
+  static async listColumns(
+    tableId: string,
+    offset: number = 0,
+    limit: number = 500
+  ): Promise<ListColumnsResponse> {
+    const response = await governanceClient.get<ListColumnsResponse>(
+      `/tables/${encodeURIComponent(tableId)}/columns`,
+      { params: { offset, limit } }
+    );
+    return response.data;
+  }
+
+  // ============================================
+  // GET DETAILS OPERATIONS
+  // ============================================
+
+  /**
+   * Get details of a specific governed endpoint
+   */
+  static async getEndpoint(
+    endpointId: string,
+    includeTables: boolean = true
+  ): Promise<EndpointDetailsResponse> {
+    const response = await governanceClient.get<EndpointDetailsResponse>(
+      `/endpoints/${encodeURIComponent(endpointId)}`,
+      { params: { include_tables: includeTables } }
+    );
+    return response.data;
+  }
+
+  /**
+   * Get details of a specific governed table
+   */
+  static async getTable(
+    tableId: string,
+    includeColumns: boolean = true
+  ): Promise<TableDetailsResponse> {
+    const response = await governanceClient.get<TableDetailsResponse>(
+      `/tables/${encodeURIComponent(tableId)}`,
+      { params: { include_columns: includeColumns } }
+    );
+    return response.data;
+  }
+
+  /**
+   * Get details of a specific governed column
+   */
+  static async getColumn(columnId: string): Promise<ColumnDetailsResponse> {
+    const response = await governanceClient.get<ColumnDetailsResponse>(
+      `/columns/${encodeURIComponent(columnId)}`
+    );
+    return response.data;
+  }
+
+  // ============================================
+  // UPDATE OPERATIONS
+  // ============================================
+
+  /**
+   * Update a governed table's metadata
+   */
+  static async updateTable(
+    tableId: string,
+    updates: UpdateTableRequest
+  ): Promise<{ message: string; data: any }> {
+    const response = await governanceClient.put(
+      `/tables/${encodeURIComponent(tableId)}`,
+      updates
+    );
+    return response.data;
+  }
+
+  /**
+   * Update a governed column's metadata
+   */
+  static async updateColumn(
+    columnId: string,
+    updates: UpdateColumnRequest
+  ): Promise<{ message: string; data: any }> {
+    const response = await governanceClient.put(
+      `/columns/${encodeURIComponent(columnId)}`,
+      updates
+    );
+    return response.data;
+  }
+
+  // ============================================
+  // GOVERNANCE CREATION OPERATIONS
+  // ============================================
+
+  /**
+   * Create governance metadata for a specific endpoint
+   */
+  static async governEndpoint(
+    endpointId: string,
+    request?: GovernEndpointRequest
+  ): Promise<{ message: string; data: any }> {
+    const response = await governanceClient.post(
+      `/govern/endpoint/${encodeURIComponent(endpointId)}`,
+      request || {}
+    );
+    return response.data;
+  }
+
+  /**
+   * Automatically govern all endpoints from API catalog
+   */
+  static async autoGovern(): Promise<{
+    message: string;
+    data: {
+      success: boolean;
+      endpoints_processed: number;
+      endpoints_created: number;
+      tables_created: number;
+      columns_created: number;
+      errors: string[];
+    };
+  }> {
+    const response = await governanceClient.post('/govern/auto');
+    return response.data;
+  }
+
+  // ============================================
+  // STATISTICS AND HEALTH
+  // ============================================
+
+  /**
+   * Get comprehensive governance statistics
+   */
+  static async getStatistics(): Promise<StatisticsResponse> {
+    const response = await governanceClient.get<StatisticsResponse>('/statistics');
+    return response.data;
+  }
+
+  /**
+   * Check governance system health
+   */
+  static async healthCheck(): Promise<HealthCheckResponse> {
+    const response = await governanceClient.get<HealthCheckResponse>('/health');
+    return response.data;
+  }
+}
+
+// Export legacy interface for backward compatibility
+export const LegacyGovernanceService = {
+  async listEndpoints(offset: number = 0, limit: number = 50) {
+    return governanceClient.get<ListEndpointsResponse>('/endpoints', { params: { offset, limit } });
+  },
+  async listTables(offset: number = 0, limit: number = 50) {
+    return governanceClient.get<ListTablesResponse>('/tables', { params: { offset, limit } });
+  },
+  async listColumns(tableId: string, offset: number = 0, limit: number = 200) {
+    return governanceClient.get<ListColumnsResponse>(`/tables/${tableId}/columns`, { params: { offset, limit } });
+  }
+};

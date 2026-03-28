@@ -1,0 +1,120 @@
+import { useQuery } from '@tanstack/react-query';
+import { GovernanceService } from '@/services/governanceService';
+
+export const governanceQueryKeys = {
+  endpoints: (offset: number, limit: number) => ['governance', 'endpoints', { offset, limit }] as const,
+  tables: (offset: number, limit: number) => ['governance', 'tables', { offset, limit }] as const,
+  columns: (tableId: string, offset: number, limit: number) => ['governance', 'columns', tableId, { offset, limit }] as const,
+  endpoint: (endpointId: string) => ['governance', 'endpoint', endpointId] as const,
+  table: (tableId: string) => ['governance', 'table', tableId] as const,
+  column: (columnId: string) => ['governance', 'column', columnId] as const,
+  statistics: () => ['governance', 'statistics'] as const,
+  health: () => ['governance', 'health'] as const,
+};
+
+export const useGovernedEndpoints = (offset: number = 0, limit: number = 50, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: governanceQueryKeys.endpoints(offset, limit),
+    queryFn: async () => {
+      const res = await GovernanceService.listEndpoints(offset, limit);
+      if (!res.data.success) throw new Error('Failed to load endpoints');
+      return res.data;
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernedTables = (offset: number = 0, limit: number = 50, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: governanceQueryKeys.tables(offset, limit),
+    queryFn: async () => {
+      const res = await GovernanceService.listTables(offset, limit);
+      if (!res.data.success) throw new Error('Failed to load tables');
+      return res.data;
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernedColumns = (tableId: string | null, offset: number = 0, limit: number = 200, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: tableId ? governanceQueryKeys.columns(tableId, offset, limit) : ['governance','columns','none'],
+    queryFn: async () => {
+      if (!tableId) throw new Error('tableId required');
+      const res = await GovernanceService.listColumns(tableId, offset, limit);
+      if (!res.data.success) throw new Error('Failed to load columns');
+      return res.data;
+    },
+    enabled: enabled && !!tableId,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernedEndpoint = (endpointId: string | null, includeTables: boolean = true, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: endpointId ? governanceQueryKeys.endpoint(endpointId) : ['governance', 'endpoint', 'none'],
+    queryFn: async () => {
+      if (!endpointId) throw new Error('endpointId required');
+      const res = await GovernanceService.getEndpoint(endpointId, includeTables);
+      if (!res.data.success) throw new Error('Failed to load endpoint details');
+      return res.data;
+    },
+    enabled: enabled && !!endpointId,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernedTable = (tableId: string | null, includeColumns: boolean = true, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: tableId ? governanceQueryKeys.table(tableId) : ['governance', 'table', 'none'],
+    queryFn: async () => {
+      if (!tableId) throw new Error('tableId required');
+      const res = await GovernanceService.getTable(tableId, includeColumns);
+      if (!res.data.success) throw new Error('Failed to load table details');
+      return res.data;
+    },
+    enabled: enabled && !!tableId,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernedColumn = (columnId: string | null, enabled: boolean = true) => {
+  return useQuery({
+    queryKey: columnId ? governanceQueryKeys.column(columnId) : ['governance', 'column', 'none'],
+    queryFn: async () => {
+      if (!columnId) throw new Error('columnId required');
+      const res = await GovernanceService.getColumn(columnId);
+      if (!res.data.success) throw new Error('Failed to load column details');
+      return res.data;
+    },
+    enabled: enabled && !!columnId,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernanceStatistics = (enabled: boolean = true) => {
+  return useQuery({
+    queryKey: governanceQueryKeys.statistics(),
+    queryFn: async () => {
+      const res = await GovernanceService.getStatistics();
+      if (!res.data.success) throw new Error('Failed to load governance statistics');
+      return res.data.statistics;
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useGovernanceHealth = (enabled: boolean = true) => {
+  return useQuery({
+    queryKey: governanceQueryKeys.health(),
+    queryFn: async () => {
+      const res = await GovernanceService.healthCheck();
+      return res;
+    },
+    enabled,
+    staleTime: 60 * 1000, // Check health every minute
+  });
+};
